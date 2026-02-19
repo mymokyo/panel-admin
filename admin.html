@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel - Webtoon System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #050505; color: white; }
+        .input-style { background: #1a1a1a; border: 1px solid #333; padding: 12px; border-radius: 8px; width: 100%; color: white; margin-bottom: 12px; }
+        .input-style:focus { border-color: #fbbf24; outline: none; }
+    </style>
+</head>
+<body class="pb-20">
+
+    <nav class="p-6 border-b border-zinc-900 mb-10 flex justify-between items-center bg-black sticky top-0 z-50">
+        <h1 class="text-xl font-black italic text-yellow-400">ADMIN PANEL</h1>
+        <div id="user-info" class="hidden flex items-center gap-3">
+            <span id="user-name" class="text-xs text-zinc-400"></span>
+            <button onclick="logout()" class="text-xs text-red-500 underline">Logout</button>
+        </div>
+        <button id="btn-login" class="bg-white text-black px-6 py-2 rounded-full font-bold text-sm">Login Google</button>
+    </nav>
+
+    <main id="admin-content" class="max-w-2xl mx-auto px-6 hidden">
+        
+        <section class="bg-zinc-900 p-6 rounded-2xl mb-10 border border-zinc-800">
+            <h2 class="text-yellow-400 font-bold mb-4 flex items-center gap-2">
+                <span class="bg-yellow-400 text-black px-2 py-0.5 rounded text-xs">1</span> DAFTARKAN KOMIK BARU
+            </h2>
+            <input id="comic-title" type="text" placeholder="Judul Komik" class="input-style">
+            <input id="comic-cover" type="text" placeholder="Paste Link Gambar Sampul (Cover)" class="input-style">
+            <textarea id="comic-desc" placeholder="Deskripsi Singkat Komik" class="input-style h-24"></textarea>
+            <button onclick="createComic()" id="btn-create" class="w-full bg-blue-600 hover:bg-blue-700 py-3 rounded-lg font-bold transition text-white">SIMPAN DATA KOMIK</button>
+        </section>
+
+        <hr class="border-zinc-800 mb-10">
+
+        <section class="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
+            <h2 class="text-green-400 font-bold mb-4 flex items-center gap-2">
+                <span class="bg-green-400 text-black px-2 py-0.5 rounded text-xs">2</span> UPLOAD CHAPTER
+            </h2>
+            
+            <label class="text-xs text-zinc-500 block mb-1 ml-1">Pilih Komik:</label>
+            <select id="select-comic" class="input-style">
+                <option value="">-- Pilih Komik --</option>
+            </select>
+
+            <input id="chapter-num" type="number" placeholder="Chapter Ke- (Angka)" class="input-style">
+            
+            <label class="text-xs text-zinc-500 block mb-1 ml-1 text-yellow-500">Paste Link Gambar (Satu link per baris):</label>
+            <textarea id="chapter-links" placeholder="https://link-gambar1.jpg&#10;https://link-gambar2.jpg" class="input-style h-48 font-mono text-sm"></textarea>
+            
+            <button onclick="publishChapter()" id="btn-publish" class="w-full bg-green-600 hover:bg-green-700 py-4 rounded-lg font-bold transition text-white">TERBITKAN CHAPTER</button>
+        </section>
+    </main>
+
+    <div id="login-warning" class="text-center py-20">
+        <p class="text-zinc-500">Silakan login untuk mengakses fitur admin.</p>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, getDocs, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCjKSjmGsERGQbsCKwThZ_XVceW8YUsfDc",
+			authDomain: "coocoo-3aa8c.firebaseapp.com",
+			projectId: "coocoo-3aa8c",
+			storageBucket: "coocoo-3aa8c.firebasestorage.app",
+			messagingSenderId: "767226048059",
+			appId: "1:767226048059:web:cb66808663c08f051f761e",
+			measurementId: "G-4M6M4G9JNR"
+		};
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const provider = new GoogleAuthProvider();
+
+        // --- AUTH LOGIC ---
+        document.getElementById('btn-login').addEventListener('click', () => {
+            signInWithPopup(auth, provider).catch(err => alert("Login Error: " + err.message));
+        });
+
+        window.logout = () => signOut(auth).then(() => location.reload());
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                document.getElementById('admin-content').classList.remove('hidden');
+                document.getElementById('login-warning').classList.add('hidden');
+                document.getElementById('user-info').classList.remove('hidden');
+                document.getElementById('btn-login').classList.add('hidden');
+                document.getElementById('user-name').innerText = user.displayName;
+                loadComicList();
+            }
+        });
+
+        // --- MENU 1: CREATE COMIC ---
+        window.createComic = async () => {
+            const title = document.getElementById('comic-title').value;
+            const cover = document.getElementById('comic-cover').value;
+            const desc = document.getElementById('comic-desc').value;
+            const btn = document.getElementById('btn-create');
+
+            if(!title || !cover || !desc) return alert("Lengkapi Judul, Cover, dan Deskripsi!");
+
+            btn.innerText = "MENYIMPAN...";
+            btn.disabled = true;
+
+            try {
+                await addDoc(collection(db, "comics"), {
+                    title: title,
+                    coverImage: cover,
+                    description: desc,
+                    createdAt: new Date()
+                });
+                alert("Komik Berhasil Didaftarkan!");
+                location.reload();
+            } catch (e) { 
+                alert(e.message); 
+                btn.innerText = "SIMPAN DATA KOMIK";
+                btn.disabled = false;
+            }
+        };
+
+        // --- LOAD COMICS TO DROPDOWN ---
+        async function loadComicList() {
+            const select = document.getElementById('select-comic');
+            const snap = await getDocs(query(collection(db, "comics"), orderBy("title", "asc")));
+            select.innerHTML = '<option value="">-- Pilih Komik --</option>'; 
+            snap.forEach(doc => {
+                select.innerHTML += `<option value="${doc.id}">${doc.data().title}</option>`;
+            });
+        }
+
+        // --- MENU 2: PUBLISH CHAPTER ---
+        window.publishChapter = async () => {
+            const comicId = document.getElementById('select-comic').value;
+            const chapNum = document.getElementById('chapter-num').value;
+            const rawLinks = document.getElementById('chapter-links').value;
+            const btn = document.getElementById('btn-publish');
+
+            const linksArray = rawLinks.split('\n').map(l => l.trim()).filter(l => l !== "");
+
+            if(!comicId || !chapNum || linksArray.length === 0) return alert("Lengkapi data chapter!");
+
+            btn.innerText = "SEDANG MENERBITKAN...";
+            btn.disabled = true;
+
+            try {
+                await addDoc(collection(db, "chapters"), {
+                    comicId: comicId,
+                    chapterNumber: parseInt(chapNum),
+                    images: linksArray,
+                    createdAt: new Date()
+                });
+                alert("Chapter " + chapNum + " Berhasil Terbit!");
+                location.reload();
+            } catch (e) { 
+                alert(e.message); 
+                btn.innerText = "TERBITKAN CHAPTER";
+                btn.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>
